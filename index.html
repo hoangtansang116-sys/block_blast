@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Block Blast Clone</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            margin: 0;
+            padding: 0;
+        }
+        body {
+            background-color: #1a233a;
+            color: #ffffff;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: space-between;
+            height: 100vh;
+            overflow: hidden;
+            touch-action: none;
+        }
+        #header {
+            width: 100%;
+            max-width: 420px;
+            display: flex;
+            justify-content: space-around;
+            padding: 15px 10px;
+            font-size: 20px;
+            font-weight: bold;
+        }
+        .score-box {
+            background: #273454;
+            padding: 8px 20px;
+            border-radius: 12px;
+            text-align: center;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+        }
+        .score-label {
+            font-size: 12px;
+            color: #8fa3cf;
+            text-transform: uppercase;
+        }
+        #board {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            grid-template-rows: repeat(8, 1fr);
+            gap: 4px;
+            background-color: #121829;
+            padding: 8px;
+            border-radius: 12px;
+            width: 92vw;
+            height: 92vw;
+            max-width: 380px;
+            max-height: 380px;
+            box-shadow: 0 8px 16px rgba(0,0,0,0.4);
+        }
+        .cell {
+            background-color: #212c47;
+            border-radius: 6px;
+            transition: background-color 0.1s, transform 0.15s;
+        }
+        .cell.preview {
+            opacity: 0.5;
+        }
+        .cell.clear-anim {
+            transform: scale(0);
+            background-color: #ffffff !important;
+        }
+        #tray {
+            width: 100%;
+            max-width: 420px;
+            height: 140px;
+            display: flex;
+            justify-content: space-around;
+            align-items: center;
+            padding-bottom: 20px;
+        }
+        .piece-slot {
+            width: 110px;
+            height: 110px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        .piece {
+            display: grid;
+            gap: 3px;
+            cursor: grab;
+            transition: transform 0.1s;
+        }
+        .piece-cell {
+            width: 22px;
+            height: 22px;
+            border-radius: 4px;
+        }
+        .dragging {
+            position: fixed;
+            pointer-events: none;
+            z-index: 1000;
+            transform: scale(1.3);
+        }
+        #game-over {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(18, 24, 41, 0.9);
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 2000;
+        }
+        #game-over h1 {
+            font-size: 36px;
+            color: #ff5252;
+            margin-bottom: 10px;
+        }
+        #game-over p {
+            font-size: 22px;
+            margin-bottom: 25px;
+        }
+        button {
+            background: #4caf50;
+            color: white;
+            border: none;
+            padding: 14px 32px;
+            font-size: 18px;
+            font-weight: bold;
+            border-radius: 10px;
+            cursor: pointer;
+            box-shadow: 0 4px 0 #388e3c;
+        }
+        button:active {
+            transform: translateY(4px);
+            box-shadow: none;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="header">
+        <div class="score-box">
+            <div class="score-label">Điểm</div>
+            <div id="score">0</div>
+        </div>
+        <div class="score-box">
+            <div class="score-label">Kỷ lục</div>
+            <div id="high-score">0</div>
+        </div>
+    </div>
+
+    <div id="board"></div>
+
+    <div id="tray">
+        <div class="piece-slot" id="slot-0"></div>
+        <div class="piece-slot" id="slot-1"></div>
+        <div class="piece-slot" id="slot-2"></div>
+    </div>
+
+    <div id="game-over">
+        <h1>Hết Nước Đi!</h1>
+        <p>Điểm của bạn: <span id="final-score">0</span></p>
+        <button onclick="resetGame()">Chơi Lại</button>
+    </div>
+
+    <script>
+        const BOARD_SIZE = 8;
+        const COLORS = ['#ff5252', '#ff9800', '#ffeb3b', '#4caf50', '#00bcd4', '#3f51b5', '#e91e63'];
+        const SHAPES = [
+            [[1]],
+            [[1, 1]],
+            [[1], [1]],
+            [[1, 1, 1]],
+            [[1], [1], [1]],
+            [[1, 1, 1, 1]],
+            [[1], [1], [1], [1]],
+            [[1, 1], [1, 1]],
+            [[1, 1, 1], [1, 1, 1], [1, 1, 1]],
+            [[1, 0], [1, 0], [1, 1]],
+            [[0, 1], [0, 1], [1, 1]],
+            [[1, 1, 1], [0, 1, 0]],
+            [[1, 1, 0], [0, 1, 1]],
+            [[0, 1, 1], [1, 1, 0]]
+        ];
+
+        let grid = Array(BOARD_SIZE).fill().map(() => Array(BOARD_SIZE).fill(null));
+        let score = 0;
+        let highScore = localStorage.getItem('blockBlastHighScore') || 0;
+        let currentPieces = [null, null, null];
+        let draggedPiece = null;
+        let draggedIndex = -1;
+        let dragElement = null;
+
+        const boardEl = document.getElementById('board');
+        const scoreEl = document.getElementById('score');
+        const highScoreEl = document.getElementById('high-score');
+        highScoreEl.innerText = highScore;
+
+        function initBoard() {
+            boardEl.innerHTML = '';
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                for (let c = 0; c < BOARD_SIZE; c++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'cell';
+                    cell.dataset.r = r;
+                    cell.dataset.c = c;
+                    boardEl.appendChild(cell);
+                }
+            }
+        }
+
+        function spawnPieces() {
+            for (let i = 0; i < 3; i++) {
+                const shape = SHAPES[Math.floor(Math.random() * SHAPES.length)];
+                const color = COLORS[Math.floor(Math.random() * COLORS.length)];
+                currentPieces[i] = { shape, color };
+                renderSlot(i);
+            }
+            checkGameOver();
+        }
+
+        function renderSlot(index) {
+            const slot = document.getElementById(`slot-${index}`);
+            slot.innerHTML = '';
+            const pieceData = currentPieces[index];
+            if (!pieceData) return;
+
+            const pieceEl = createPieceElement(pieceData);
+            pieceEl.addEventListener('pointerdown', (e) => startDrag(e, index));
+            slot.appendChild(pieceEl);
+        }
+
+        function createPieceElement(pieceData) {
+            const el = document.createElement('div');
+            el.className = 'piece';
+            const rows = pieceData.shape.length;
+            const cols = pieceData.shape[0].length;
+            el.style.gridTemplateRows = `repeat(${rows}, 1fr)`;
+            el.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'piece-cell';
+                    if (pieceData.shape[r][c]) {
+                        cell.style.backgroundColor = pieceData.color;
+                        cell.style.boxShadow = 'inset 0 -3px 0 rgba(0,0,0,0.25)';
+                    } else {
+                        cell.style.visibility = 'hidden';
+                    }
+                    el.appendChild(cell);
+                }
+            }
+            return el;
+        }
+
+        function startDrag(e, index) {
+            e.preventDefault();
+            draggedIndex = index;
+            draggedPiece = currentPieces[index];
+
+            const slot = document.getElementById(`slot-${index}`);
+            slot.firstChild.style.visibility = 'hidden';
+
+            dragElement = createPieceElement(draggedPiece);
+            dragElement.classList.add('dragging');
+            document.body.appendChild(dragElement);
+
+            moveDrag(e);
+
+            window.addEventListener('pointermove', moveDrag);
+            window.addEventListener('pointerup', endDrag);
+        }
+
+        function moveDrag(e) {
+            if (!dragElement) return;
+            const offsetY = e.pointerType === 'touch' ? 70 : 30;
+            dragElement.style.left = `${e.clientX - dragElement.offsetWidth / 2}px`;
+            dragElement.style.top = `${e.clientY - dragElement.offsetHeight / 2 - offsetY}px`;
+
+            clearPreview();
+            const pos = getDropPosition(e.clientX, e.clientY - offsetY);
+            if (pos && canPlace(draggedPiece.shape, pos.r, pos.c)) {
+                showPreview(draggedPiece, pos.r, pos.c);
+            }
+        }
+
+        function endDrag(e) {
+            window.removeEventListener('pointermove', moveDrag);
+            window.removeEventListener('pointerup', endDrag);
+
+            const offsetY = e.pointerType === 'touch' ? 70 : 30;
+            const pos = getDropPosition(e.clientX, e.clientY - offsetY);
+
+            clearPreview();
+            if (dragElement) {
+                dragElement.remove();
+                dragElement = null;
+            }
+
+            if (pos && canPlace(draggedPiece.shape, pos.r, pos.c)) {
+                placePiece(draggedPiece, pos.r, pos.c);
+                currentPieces[draggedIndex] = null;
+                document.getElementById(`slot-${draggedIndex}`).innerHTML = '';
+
+Hãy thận trọng khi sử dụng mã.
+if (currentPieces.every(p => p === null)) {
+spawnPieces();
+} else {
+checkGameOver();
+}
+} else {
+const slot = document.getElementById(slot-${draggedIndex});
+if (slot.firstChild) slot.firstChild.style.visibility = 'visible';
+}
+draggedPiece = null;
+draggedIndex = -1;
+}
+function getDropPosition(clientX, clientY) {
+const rect = boardEl.getBoundingClientRect();
+const cellSize = rect.width / BOARD_SIZE;
+const shapeRows = draggedPiece.shape.length;
+const shapeCols = draggedPiece.shape[0].length;
+const startX = clientX - (shapeCols * cellSize) / 2;
+const startY = clientY - (shapeRows * cellSize) / 2;
+const c = Math.round((startX - rect.left) / cellSize);
+const r = Math.round((startY - rect.top) / cellSize);
+if (r >= 0 && c >= 0 && r + shapeRows <= BOARD_SIZE && c + shapeCols <= BOARD_SIZE) {
+return { r, c };
+}
+return null;
+}
+function canPlace(shape, startR, startC) {
+for (let r = 0; r < shape.length; r++) {
+for (let c = 0; c < shape[0].length; c++) {
+if (shape[r][c]) {
+if (startR + r >= BOARD_SIZE || startC + c >= BOARD_SIZE || grid[startR + r][startC + c] !== null) {
+return false;
+}
+}
+}
+}
+return true;
+}
+function showPreview(piece, startR, startC) {
+for (let r = 0; r < piece.shape.length; r++) {
+for (let c = 0; c < piece.shape[0].length; c++) {
+if (piece.shape[r][c]) {
+const cell = getCellEl(startR + r, startC + c);
+cell.classList.add('preview');
+cell.style.backgroundColor = piece.color;
+}
+}
+}
+}
+function clearPreview() {
+document.querySelectorAll('.cell.preview').forEach(cell => {
+cell.classList.remove('preview');
+const r = cell.dataset.r;
+const c = cell.dataset.c;
+cell.style.backgroundColor = grid[r][c] || '#212c47';
+});
+}
+function placePiece(piece, startR, startC) {
+let blocksPlaced = 0;
+for (let r = 0; r < piece.shape.length; r++) {
+for (let c = 0; c < piece.shape[0].length; c++) {
+if (piece.shape[r][c]) {
+grid[startR + r][startC + c] = piece.color;
+blocksPlaced++;
+}
+}
+}
+updateScore(blocksPlaced * 10);
+renderBoard();
+checkLines();
+}
+function renderBoard() {
+for (let r = 0; r < BOARD_SIZE; r++) {
+for (let c = 0; c < BOARD_SIZE; c++) {
+const cell = getCellEl(r, c);
+cell.style.backgroundColor = grid[r][c] || '#212c47';
+cell.style.boxShadow = grid[r][c] ? 'inset 0 -3px 0 rgba(0,0,0,0.25)' : 'none';
+}
+}
+}
+function checkLines() {
+let fullRows = [];
+let fullCols = [];
+for (let r = 0; r < BOARD_SIZE; r++) {
+if (grid[r].every(val => val !== null)) fullRows.push(r);
+}
+for (let c = 0; c < BOARD_SIZE; c++) {
+if (grid.every(row => row[c] !== null)) fullCols.push(c);
+}
+const linesCleared = fullRows.length + fullCols.length;
+if (linesCleared > 0) {
+fullRows.forEach(r => {
+for (let c = 0; c < BOARD_SIZE; c++) {
+grid[r][c] = null;
+getCellEl(r, c).classList.add('clear-anim');
+}
+});
+fullCols.forEach(c => {
+for (let r = 0; r < BOARD_SIZE; r++) {
+grid[r][c] = null;
+getCellEl(r, c).classList.add('clear-anim');
+}
+});
+updateScore(linesCleared * 100 * linesCleared);
+setTimeout(() => {
+document.querySelectorAll('.clear-anim').forEach(el => el.classList.remove('clear-anim'));
+renderBoard();
+}, 150);
+}
+}
+function updateScore(points) {
+score += points;
+scoreEl.innerText = score;
+if (score > highScore) {
+highScore = score;
+highScoreEl.innerText = highScore;
+localStorage.setItem('blockBlastHighScore', highScore);
+}
+}
+function checkGameOver() {
+const activePieces = currentPieces.filter(p => p !== null);
+if (activePieces.length === 0) return;
+const canMove = activePieces.some(piece => {
+for (let r = 0; r <= BOARD_SIZE - piece.shape.length; r++) {
+for (let c = 0; c <= BOARD_SIZE - piece.shape[0].length; c++) {
+if (canPlace(piece.shape, r, c)) return true;
+}
+}
+return false;
+});
+if (!canMove) {
+document.getElementById('final-score').innerText = score;
+document.getElementById('game-over').style.display = 'flex';
+}
+}
+function getCellEl(r, c) {
+return boardEl.children[r * BOARD_SIZE + c];
+}
+function resetGame() {
+grid = Array(BOARD_SIZE).fill().map(() => Array(BOARD_SIZE).fill(null));
+score = 0;
+scoreEl.innerText = '0';
+document.getElementById('game-over').style.display = 'none';
+renderBoard();
+spawnPieces();
+}
+initBoard();
+spawnPieces();
+
+
+
+### Cách đưa lên GitHub Pages:
+1. Tạo một repository mới trên GitHub.
+2. Tạo file tên là `index.html`, dán toàn bộ đoạn code trên vào và lưu lại (Commit).
+3. Vào **Settings** > **Pages**, ở mục **Branch** chọn `main` (hoặc `master`) rồi bấm **Save** để nhận link chơi trực tiếp.
+
+<FollowUp>
